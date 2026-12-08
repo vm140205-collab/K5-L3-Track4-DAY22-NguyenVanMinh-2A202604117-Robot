@@ -23,8 +23,58 @@ def ground_plane(points, seed=0, threshold=0.15, iterations=100, max_tilt=0.35):
     Returns (plane [nx, ny, nz, d], ground_mask (N,) bool).
     Raises ValueError for < 3 finite points, bad settings, or when no valid plane was found.
     """
-    # TODO 5: write your code here (see README).
-    raise NotImplementedError("TODO 5")
+    points = np.asarray(points, dtype=float)
+    if points.ndim != 2 or points.shape[1] < 3:
+        raise ValueError("points must have at least three columns")
+    if (not np.isfinite(threshold) or threshold <= 0
+            or not isinstance(iterations, (int, np.integer)) or iterations < 1
+            or not 0 <= max_tilt <= np.pi / 2):
+        raise ValueError("invalid RANSAC settings")
+
+    xyz_all = points[:, :3]
+    finite = np.isfinite(xyz_all).all(axis=1)
+    xyz = xyz_all[finite]
+    if len(xyz) < 3:
+        raise ValueError("need at least three finite points")
+
+    rng = np.random.default_rng(seed)
+    min_nz = np.cos(max_tilt)
+    best, best_count = None, 2
+
+    for _ in range(iterations):
+        a, b, c = xyz[rng.choice(len(xyz), size=3, replace=False)]
+        n = np.cross(b - a, c - a)
+        length = np.linalg.norm(n)
+        if length <= 1e-12:
+            continue
+        n = n / length
+        if n[2] < 0:
+            n = -n
+        if n[2] < min_nz:
+            continue
+
+        d = -n @ a
+        inliers = np.abs(xyz @ n + d) <= threshold
+        count = np.count_nonzero(inliers)
+        if count > best_count:
+            best, best_count = (n, d, inliers), count
+
+    if best is None:
+        raise ValueError("no valid ground plane")
+    n, d, inliers = best
+
+    samples = xyz[inliers]
+    center = samples.mean(axis=0)
+    _, _, vh = np.linalg.svd(samples - center, full_matrices=False)
+    n_refit = vh[-1]
+    if n_refit[2] < 0:
+        n_refit = -n_refit
+    if n_refit[2] >= min_nz:
+        n, d = n_refit, -n_refit @ center
+
+    ground_mask = np.zeros(len(points), dtype=bool)
+    ground_mask[finite] = np.abs(xyz @ n + d) <= threshold
+    return np.r_[n, d], ground_mask
 
 
 def dbscan(points, eps=0.6, min_points=5):
@@ -76,8 +126,18 @@ def cluster_boxes(points, labels):
     box = [centre_x, centre_y, centre_z, hi_x - lo_x, hi_y - lo_y, hi_z - lo_z, 0.0].
     Boxes are ordered by increasing label; returns a list of 7-float lists.
     """
-    # TODO 6: write your code here (see README).
-    raise NotImplementedError("TODO 6")
+    points = np.asarray(points, dtype=float)
+    labels = np.asarray(labels)
+    boxes = []
+
+    for label in np.unique(labels):
+        if label < 0:
+            continue
+        cluster = points[labels == label, :3]
+        lo, hi = cluster.min(axis=0), cluster.max(axis=0)
+        boxes.append(np.r_[(lo + hi) / 2.0, hi - lo, 0.0].tolist())
+
+    return boxes
 
 
 def match(scores, threshold):
