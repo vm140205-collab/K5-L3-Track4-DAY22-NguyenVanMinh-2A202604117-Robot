@@ -207,8 +207,23 @@ def evaluate_boxes(pred, truth, iou_threshold=0.3):
     precision = tp / n_pred (0.0 if no prediction), recall = tp / n_truth (0.0 if no truth).
     Returns dict tp, fp, fn, precision, recall, mean_iou (mean IoU of matched pairs, 0.0 if none).
     """
-    # TODO 7: write your code here (see README).
-    raise NotImplementedError("TODO 7")
+    n_truth, n_pred = len(truth), len(pred)
+    scores = np.empty((n_truth, n_pred), dtype=float)
+    for i, gt_box in enumerate(truth):
+        for j, pred_box in enumerate(pred):
+            scores[i, j] = bev_iou(gt_box, pred_box)
+
+    pairs = match(scores, iou_threshold)
+    tp = len(pairs)
+    iou = float(np.mean([scores[i, j] for i, j in pairs])) if pairs else 0.0
+    return {
+        "tp": tp,
+        "fp": n_pred - tp,
+        "fn": n_truth - tp,
+        "precision": tp / n_pred if n_pred else 0.0,
+        "recall": tp / n_truth if n_truth else 0.0,
+        "mean_iou": iou,
+    }
 
 
 def detect(points, seed=0, threshold=0.15, eps=0.6, min_points=5, max_range=40.0, ground="ransac"):
